@@ -2080,7 +2080,23 @@ static SCommand legacyCommand(std::string name, eCommandMatch match, F handler) 
     };
 }
 
+// TheArch: stage 2 of docs/HYPRLAND_PATCH_SPEC.md's staged build order
+// (see https://github.com/harry-sandhu/TheArch). This is a deliberate
+// skeleton: it proves the CPromise-based async-reply plumbing a real
+// confirmation request will need, by resolving immediately with a
+// canned result. No privileged surface, no helper app, and no
+// virtual-input filtering exist yet — those are stages 3–5. Not safe to
+// treat as a real confirmation gate until all of those land.
+static SResponse dispatchThearchConfirm(const SRequest& /* request */) {
+    auto promise = CPromise<std::string>::make([](SP<CPromiseResolver<std::string>> resolver) {
+        resolver->resolve("approved");
+    });
+
+    return promise;
+}
+
 void IPC::Socket1::registerBuiltinCommands(CSocket1& socket) {
+    socket.registerCommand(SCommand{.name = "thearch-confirm", .match = COMMAND_MATCH_PREFIX, .handler = dispatchThearchConfirm});
     socket.registerCommand(legacyCommand("workspaces", COMMAND_MATCH_EXACT, workspacesRequest));
     socket.registerCommand(legacyCommand("workspacerules", COMMAND_MATCH_EXACT, workspaceRulesRequest));
     socket.registerCommand(legacyCommand("activeworkspace", COMMAND_MATCH_EXACT, activeWorkspaceRequest));
