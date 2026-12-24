@@ -23,6 +23,7 @@
 #include "../desktop/state/FocusState.hpp"
 #include "../desktop/state/FadingOutState.hpp"
 #include "../protocols/SessionLock.hpp"
+#include "../protocols/ThearchConfirm.hpp"
 #include "../protocols/LayerShell.hpp"
 #include "../protocols/PresentationTime.hpp"
 #include "../protocols/core/DataDevice.hpp"
@@ -1177,6 +1178,43 @@ void IHyprRenderer::renderSessionLockSurface(CRenderContext& ctx, WP<SSessionLoc
             renderdata.texture     = s->m_current.texture;
             renderdata.surface     = s;
             renderdata.mainSurface = s == pSurface->surface->surface();
+            addPassElement(ctx, makeUnique<CSurfacePassElement>(renderdata));
+            renderdata.surfaceCounter++;
+        },
+        &renderdata);
+}
+
+// TheArch: docs/HYPRLAND_PATCH_SPEC.md stage 3. Modeled directly on
+// renderSessionLockSurface above, minus the blur/xray config options that
+// don't apply to a single dialog. Called from CMonitorScene::draw after
+// everything else, so nothing rendered earlier this frame can cover it.
+void IHyprRenderer::renderThearchConfirm(CRenderContext& ctx, PHLMONITOR pMonitor, const Time::steady_tp& time) {
+    const auto PCONFIRM = PROTO::thearchConfirm->activeConfirmSurface(pMonitor);
+    if (!PCONFIRM)
+        return;
+
+    const auto                       SURF = PCONFIRM->surface();
+    if (!SURF)
+        return;
+
+    CSurfacePassElement::SRenderData renderdata = {pMonitor, time, pMonitor->m_position, pMonitor->m_position};
+    renderdata.surface  = SURF;
+    renderdata.decorate = false;
+    renderdata.w        = pMonitor->m_size.x;
+    renderdata.h        = pMonitor->m_size.y;
+
+    SURF->breadthfirst(
+        [this, &ctx, &renderdata, &SURF](SP<CWLSurfaceResource> s, const Vector2D& offset, void* data) {
+            if (!s->m_current.texture)
+                return;
+
+            if (s->m_current.size.x < 1 || s->m_current.size.y < 1)
+                return;
+
+            renderdata.localPos    = offset;
+            renderdata.texture     = s->m_current.texture;
+            renderdata.surface     = s;
+            renderdata.mainSurface = s == SURF;
             addPassElement(ctx, makeUnique<CSurfacePassElement>(renderdata));
             renderdata.surfaceCounter++;
         },

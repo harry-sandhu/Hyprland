@@ -46,6 +46,7 @@ using namespace Hyprutils::String;
 #include "../../devices/ITouch.hpp"
 #include "../../devices/Tablet.hpp"
 #include "../../protocols/GlobalShortcuts.hpp"
+#include "../../protocols/ThearchConfirm.hpp"
 #include "../../hotkeys/Manager.hpp"
 #include "../../debug/log/RollingLogFollow.hpp"
 #include "../../config/ConfigManager.hpp"
@@ -2080,19 +2081,20 @@ static SCommand legacyCommand(std::string name, eCommandMatch match, F handler) 
     };
 }
 
-// TheArch: stage 2 of docs/HYPRLAND_PATCH_SPEC.md's staged build order
-// (see https://github.com/harry-sandhu/TheArch). This is a deliberate
-// skeleton: it proves the CPromise-based async-reply plumbing a real
-// confirmation request will need, by resolving immediately with a
-// canned result. No privileged surface, no helper app, and no
-// virtual-input filtering exist yet — those are stages 3–5. Not safe to
-// treat as a real confirmation gate until all of those land.
-static SResponse dispatchThearchConfirm(const SRequest& /* request */) {
-    auto promise = CPromise<std::string>::make([](SP<CPromiseResolver<std::string>> resolver) {
-        resolver->resolve("approved");
-    });
+// TheArch: docs/HYPRLAND_PATCH_SPEC.md's staged build order. Stage 2 proved
+// the CPromise-based async-reply plumbing with a canned result; stage 3
+// wires this to a real pending request on PROTO::thearchConfirm, shown by
+// the resident helper on thearch_confirm_surface_v1. Still no
+// peer-credential trust check on who may bind that protocol, and no
+// virtual-input filtering — stage 4. Not safe to treat as a real
+// confirmation gate until that lands: today, anything that can reach this
+// socket can ask for a confirmation, and anything that can reach the
+// surface can click it.
+static SResponse dispatchThearchConfirm(const SRequest& request) {
+    static const std::string PREFIX = "thearch-confirm";
+    const std::string        summary = request.command.size() > PREFIX.size() ? request.command.substr(PREFIX.size() + 1) : "";
 
-    return promise;
+    return PROTO::thearchConfirm->requestConfirmation(summary);
 }
 
 void IPC::Socket1::registerBuiltinCommands(CSocket1& socket) {

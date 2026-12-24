@@ -29,4 +29,9 @@ void CMonitorScene::draw(CRenderContext& ctx, const Time::steady_tp& now) {
 
     // Render IME above the lockscreen so it can be used to unlock the session.
     g_pHyprRenderer->renderIME(ctx, MONITOR, now, GEOMETRY);
+
+    // TheArch: docs/HYPRLAND_PATCH_SPEC.md stage 3. Last, unconditionally,
+    // so nothing drawn above (including the lockscreen or IME) can cover
+    // a pending confirmation dialog.
+    g_pHyprRenderer->renderThearchConfirm(ctx, MONITOR, now);
 }

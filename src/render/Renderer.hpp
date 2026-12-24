@@ -110,6 +110,12 @@ namespace Render {
         std::tuple<float, float, float> getRenderTimes(PHLMONITOR pMonitor); // avg max min
         void                            ensureLockTexturesRendered(bool load);
         void                            renderLockscreen(CRenderContext& ctx, PHLMONITOR pMonitor, const Time::steady_tp& now, const CBox& geometry);
+        // TheArch: docs/HYPRLAND_PATCH_SPEC.md stage 3. Drawn after
+        // everything else on the monitor, unconditionally, so the
+        // confirmation dialog can't be covered by anything a client (or
+        // the lockscreen) renders. See ThearchConfirm.hpp for why this
+        // stage deliberately doesn't yet gate who can trigger it.
+        void                            renderThearchConfirm(CRenderContext& ctx, PHLMONITOR pMonitor, const Time::steady_tp& now);
         void                            setCursorSurface(SP<Desktop::View::CWLSurface> surf, int hotspotX, int hotspotY, bool force = false);
         void                            setCursorFromName(const std::string& name, bool force = false);
         void                            onRenderbufferDestroy(IRenderbuffer* rb);

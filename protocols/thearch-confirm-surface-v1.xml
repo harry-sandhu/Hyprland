@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="thearch_confirm_surface_v1">
+  <copyright>
+    Copyright 2026 TheArch project contributors
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in
+    all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
+    THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+    THE SOFTWARE.
+  </copyright>
+
+  <description summary="a privileged, compositor-owned confirmation dialog surface">
+    This protocol lets one privileged, compositor-trusted client (TheArch's
+    resident confirmation-dialog helper) render a single dialog surface that
+    an untrusted client cannot fake, cover, or dismiss, modeled on
+    ext-session-lock-v1's ownership/role guarantees but scoped to one dialog
+    at a time rather than locking the whole session.
+
+    The compositor decides when a confirmation is needed (in response to its
+    own internal policy, not a request made over this protocol) and pushes a
+    new thearch_confirm_surface_v1 object to the bound manager describing
+    what is being confirmed. The helper attaches a wl_surface to it, renders
+    the dialog, and reports the human's decision back with the respond
+    request. The compositor, not the helper, is the source of truth for the
+    outcome of a destroyed-without-responding surface: that must be treated
+    as a deny, never as approval by default.
+
+    This is TheArch's own protocol, not an upstream Wayland or wlr protocol;
+    see docs/HYPRLAND_PATCH_SPEC.md in the TheArch project for why this
+    exists and what landed in which stage.
+  </description>
+
+  <interface name="thearch_confirm_manager_v1" version="1">
+    <description summary="bound once by the resident confirmation-dialog helper">
+      Exactly one client is expected to bind this global: TheArch's resident
+      confirmation-dialog helper process. The compositor may refuse to
+      advertise this global to other clients, or may refuse binds from
+      clients it does not trust; either is compositor policy, not specified
+      here.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="destroy the manager object">
+        The helper is shutting down. Any thearch_confirm_surface_v1 objects
+        already pushed to it that have not yet received a respond request
+        are implicitly denied by the compositor.
+      </description>
+    </request>
+
+    <event name="request">
+      <description summary="a new confirmation is pending">
+        Sent whenever the compositor's own policy decides a confirmation is
+        needed. summary is a short, plain-language, pre-rendered description
+        of the action being confirmed (TheArch's thearch-treed daemon is
+        responsible for composing this text; the compositor and this
+        protocol just carry it opaquely). The helper should promptly attach
+        a surface to the returned object and render a dialog.
+      </description>
+      <arg name="id" type="new_id" interface="thearch_confirm_surface_v1"/>
+      <arg name="summary" type="string"/>
+    </event>
+  </interface>
+
+  <interface name="thearch_confirm_surface_v1" version="1">
+    <description summary="one pending confirmation and its dialog surface">
+      Represents exactly one pending confirmation. On binding (i.e. as soon
+      as the helper receives this object via the request event), the client
+      is expected to create a wl_surface and assign it this role with
+      assign_surface. On binding is a protocol error, as is attaching a
+      buffer before the first configure event, mirroring
+      ext_session_lock_surface_v1's own ack_configure discipline.
+    </description>
+
+    <enum name="error">
+      <entry name="already_has_surface" value="0"
+        summary="assign_surface called more than once"/>
+      <entry name="commit_before_first_ack" value="1"
+        summary="surface committed before first ack_configure request"/>
+      <entry name="already_responded" value="2"
+        summary="respond or destroy called more than once"/>
+    </enum>
+
+    <enum name="decision">
+      <entry name="approve" value="0" summary="the human approved the action"/>
+      <entry name="deny" value="1" summary="the human denied the action"/>
+    </enum>
+
+    <request name="assign_surface">
+      <description summary="give an existing wl_surface this role">
+        Providing a wl_surface which already has a role, or which already
+        has a buffer attached or committed, is a protocol error. The
+        compositor sends the first configure event immediately after this
+        request.
+      </description>
+      <arg name="surface" type="object" interface="wl_surface"/>
+    </request>
+
+    <event name="configure">
+      <description summary="the client should size its surface to this">
+        Sent once right after assign_surface, and may be sent again later at
+        the compositor's discretion (for example if the assigned monitor's
+        geometry changes). width/height are in surface-local coordinates.
+      </description>
+      <arg name="serial" type="uint" summary="serial for use in ack_configure"/>
+      <arg name="width" type="uint"/>
+      <arg name="height" type="uint"/>
+    </event>
+
+    <request name="ack_configure">
+      <description summary="ack a configure event">
+        Same discipline as ext_session_lock_surface_v1.ack_configure: must
+        be sent, referencing the latest configure's serial, before the
+        commit that follows it.
+      </description>
+      <arg name="serial" type="uint"/>
+    </request>
+
+    <request name="respond" type="destructor">
+      <description summary="report the human's decision and end this object">
+        Tells the compositor the outcome of this one confirmation. The
+        compositor resolves the IPC caller's pending request with this
+        decision and destroys the dialog surface. It is a protocol error to
+        call this more than once, or to call it after destroy.
+      </description>
+      <arg name="decision" type="uint" summary="one of enum decision"/>
+    </request>
+
+    <request name="destroy" type="destructor">
+      <description summary="abandon this confirmation without responding">
+        The compositor must treat a destroy with no prior respond as a deny
+        — fail-closed, never fail-open — the same rule SECURITY_MODEL.md's
+        fail-closed timeout already requires for an expired timer.
+      </description>
+    </request>
+  </interface>
+</protocol>
