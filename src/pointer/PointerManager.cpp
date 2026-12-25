@@ -23,6 +23,7 @@
 #include "../helpers/Drm.hpp"
 #include "../event/EventBus.hpp"
 #include "../state/MonitorState.hpp"
+#include "../protocols/ThearchConfirm.hpp"
 #include <climits>
 #include <cstring>
 #include <gbm.h>
@@ -904,6 +905,14 @@ void CPointerManager::damageIfSoftware() {
 }
 
 void CPointerManager::warpTo(const Vector2D& logical) {
+    // TheArch: or a program could put the pointer on "Allow" just as the human clicks "Deny"
+    if (PROTO::thearchConfirm && PROTO::thearchConfirm->active())
+        return;
+
+    setPosition(logical);
+}
+
+void CPointerManager::setPosition(const Vector2D& logical) {
     damageIfSoftware();
 
     m_pointerPos = closestValid(logical);
@@ -926,7 +935,7 @@ void CPointerManager::move(const Vector2D& deltaLogical) {
     if (PROTO::inputCapture->isCaptured())
         return;
 
-    warpTo(newPos);
+    setPosition(newPos);
 }
 
 void CPointerManager::warpAbsolute(Vector2D abs, SP<IHID> dev, WP<Aquamarine::IOutput> output) {
@@ -1081,6 +1090,9 @@ void CPointerManager::attachPointer(SP<IPointer> pointer) {
 
     listener->destroy = pointer->m_events.destroy.listen([this] { detachPointer(nullptr); });
     listener->motion  = pointer->m_pointerEvents.motion.listen([](const IPointer::SMotionEvent& event) {
+        if (PROTO::thearchConfirm->ignores(event.device))
+            return;
+
         g_pInputManager->onMouseMoved(event);
 
         PROTO::idle->onActivity();
@@ -1090,6 +1102,9 @@ void CPointerManager::attachPointer(SP<IPointer> pointer) {
     });
 
     listener->motionAbsolute = pointer->m_pointerEvents.motionAbsolute.listen([](const IPointer::SMotionAbsoluteEvent& event) {
+        if (PROTO::thearchConfirm->ignores(event.device))
+            return;
+
         g_pInputManager->onMouseWarp(event);
 
         PROTO::idle->onActivity();
@@ -1099,11 +1114,20 @@ void CPointerManager::attachPointer(SP<IPointer> pointer) {
     });
 
     listener->button = pointer->m_pointerEvents.button.listen([weak = WP<IPointer>(pointer)](const IPointer::SButtonEvent& event) {
+        // a release is harmless without a press, and dropping it could leave a button stuck
+        if (event.state == WL_POINTER_BUTTON_STATE_PRESSED && PROTO::thearchConfirm->ignores(weak.lock())) {
+            LOG(Log::WARN, "ThearchConfirm: ignored a click from {}, which is not a physical device", weak ? weak->m_hlName : "a device that is gone");
+            return;
+        }
+
         g_pInputManager->onMouseButton(event, weak.lock());
         PROTO::idle->onActivity();
     });
 
     listener->axis  = pointer->m_pointerEvents.axis.listen([weak = WP<IPointer>(pointer)](const IPointer::SAxisEvent& event) {
+        if (PROTO::thearchConfirm->ignores(weak.lock()))
+            return;
+
         g_pInputManager->onMouseWheel(event, weak.lock());
         PROTO::idle->onActivity();
     });

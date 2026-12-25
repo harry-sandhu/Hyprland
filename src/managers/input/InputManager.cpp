@@ -29,6 +29,7 @@
 #include "../../protocols/core/Compositor.hpp"
 #include "../../protocols/InputCapture.hpp"
 #include "../../protocols/ThearchConfirm.hpp"
+#include "../../helpers/ThearchTrust.hpp"
 #include "../../hotkeys/Manager.hpp"
 
 #include "../../devices/Mouse.hpp"
@@ -891,8 +892,8 @@ void CInputManager::processMouseDownNormal(const IPointer::SButtonEvent& e, SP<I
 
     // TheArch: a click on a confirmation dialog must not also reach the borders,
     // group tabs or focus of the window underneath it
-    const bool CONFIRMING = !!PROTO::thearchConfirm->active(State::monitorState()->query().vec(mouseCoords).run());
-    const auto w          = CONFIRMING ?
+    const auto CONFIRM = PROTO::thearchConfirm->active(State::monitorState()->query().vec(mouseCoords).run());
+    const auto w       = CONFIRM ?
         PHLWINDOW{} :
         Desktop::viewState()->hitTest().windowAt(mouseCoords, Desktop::View::ALLOW_FLOATING | Desktop::View::RESERVED_EXTENTS | Desktop::View::INPUT_EXTENTS);
 
@@ -959,7 +960,15 @@ void CInputManager::processMouseDownNormal(const IPointer::SButtonEvent& e, SP<I
     else
         swallowed = std::erase_if(m_swallowedFocusButtons, [&](const auto& b) { return b.button == e.button && b.pointer == mouse; });
 
+    // TheArch: a fake press never gets here, but the release of an older one does, and
+    // the dialog would take it for the end of the human's own click
+    if (CONFIRM && PROTO::thearchConfirm->ignores(mouse))
+        swallowed = true;
+
     if (!swallowed) {
+        if (CONFIRM && e.button == BTN_LEFT && e.state == WL_POINTER_BUTTON_STATE_PRESSED)
+            CONFIRM->onClick();
+
         // notify app if we didn't handle it
         g_pSeatManager->sendPointerButton(e.timeMs, e.button, e.state);
     }
@@ -1158,13 +1167,18 @@ void CInputManager::newKeyboard(SP<IKeyboard> keeb) {
 void CInputManager::newKeyboard(SP<Aquamarine::IKeyboard> keyboard) {
     const auto PNEWKEYBOARD = m_keyboards.emplace_back(CKeyboard::create(keyboard));
 
+    // TheArch: uinput ones as well. Programs that remap keys use it, so for some
+    // people it is their only keyboard, and no key approves anything.
+    PNEWKEYBOARD->m_mayAnswer = true;
+
     setupKeyboard(PNEWKEYBOARD);
 
     LOG(Log::DEBUG, "New keyboard created, pointers Hypr: {:x} and AQ: {:x}", rc<uintptr_t>(PNEWKEYBOARD.get()), rc<uintptr_t>(keyboard.get()));
 }
 
 void CInputManager::newVirtualKeyboard(SP<CVirtualKeyboardV1Resource> keyboard) {
-    const auto PNEWKEYBOARD = m_keyboards.emplace_back(CVirtualKeyboard::create(keyboard));
+    const auto PNEWKEYBOARD   = m_keyboards.emplace_back(CVirtualKeyboard::create(keyboard));
+    PNEWKEYBOARD->m_mayAnswer = Thearch::mayAnswer(keyboard->client());
 
     setupKeyboard(PNEWKEYBOARD);
 
@@ -1334,7 +1348,8 @@ void CInputManager::applyConfigToKeyboard(SP<IKeyboard> pKeyboard) {
 }
 
 void CInputManager::newVirtualMouse(SP<CVirtualPointerV1Resource> mouse) {
-    const auto PMOUSE = m_pointers.emplace_back(CVirtualPointer::create(mouse));
+    const auto PMOUSE   = m_pointers.emplace_back(CVirtualPointer::create(mouse));
+    PMOUSE->m_mayAnswer = Thearch::mayAnswer(mouse->client());
 
     setupMouse(PMOUSE);
 
@@ -1350,7 +1365,8 @@ void CInputManager::newMouse(SP<IPointer> mouse) {
 }
 
 void CInputManager::newMouse(SP<Aquamarine::IPointer> mouse) {
-    const auto PMOUSE = m_pointers.emplace_back(CMouse::create(mouse));
+    const auto PMOUSE   = m_pointers.emplace_back(CMouse::create(mouse));
+    PMOUSE->m_mayAnswer = Thearch::mayAnswer(mouse->getLibinputHandle(), mouse->getName());
 
     setupMouse(PMOUSE);
 
@@ -1737,6 +1753,10 @@ uint32_t CInputManager::hyprlandModsToXkb(SP<IKeyboard> relative, Input::Modifie
 
 void CInputManager::onKeyboardKey(const IKeyboard::SKeyEvent& event, SP<IKeyboard> pKeyboard) {
     if (!pKeyboard->m_enabled || !pKeyboard->m_allowed)
+        return;
+
+    // TheArch: a release always counts, so that no key gets stuck
+    if (event.state == WL_KEYBOARD_KEY_STATE_PRESSED && PROTO::thearchConfirm->ignores(pKeyboard))
         return;
 
     const bool           DISALLOWACTION = pKeyboard->isVirtual() && shouldIgnoreVirtualKeyboard(pKeyboard);

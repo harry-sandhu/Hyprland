@@ -7,6 +7,8 @@
 #include "../../protocols/PointerConstraints.hpp"
 #include "../../protocols/core/DataDevice.hpp"
 #include "../../event/EventBus.hpp"
+#include "../../protocols/ThearchConfirm.hpp"
+#include "../../helpers/ThearchTrust.hpp"
 
 static void unfocusTool(SP<CTabletTool> tool) {
     if (!tool->getSurface())
@@ -107,7 +109,7 @@ static Vector2D transformToActiveRegion(const Vector2D pos, const CBox activeAre
 }
 
 void CInputManager::onTabletAxis(CTablet::SAxisEvent e) {
-    if (!e.tablet->m_enabled)
+    if (!e.tablet->m_enabled || PROTO::thearchConfirm->ignores(e.tablet))
         return;
 
     Event::SCallbackInfo info;
@@ -202,7 +204,7 @@ void CInputManager::onTabletTip(CTablet::STipEvent e) {
 
     if (PTAB->m_relativeInput)
         Pointer::mgr()->move({0, 0});
-    else
+    else if (!PROTO::thearchConfirm->ignores(PTAB))
         Pointer::mgr()->warpAbsolute(transformToActiveRegion(POS, PTAB->m_activeArea), PTAB);
 
     if (e.in)
@@ -284,6 +286,7 @@ void CInputManager::onTabletProximity(CTablet::SProximityEvent e) {
 void CInputManager::newTablet(SP<Aquamarine::ITablet> pDevice) {
     const auto PNEWTABLET = m_tablets.emplace_back(CTablet::create(pDevice));
     m_hids.emplace_back(PNEWTABLET);
+    PNEWTABLET->m_mayAnswer = Thearch::mayAnswer(pDevice->getLibinputHandle(), pDevice->getName());
 
     try {
         PNEWTABLET->m_hlName = g_pInputManager->getNameForNewDevice(pDevice->getName());

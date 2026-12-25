@@ -49,7 +49,7 @@ namespace Pointer {
         void detachTablet(SP<CTablet> tablet);
 
         // only clamps to the layout.
-        void warpTo(const Vector2D& logical);
+        void warpTo(const Vector2D& logical); // TheArch: does nothing while a confirmation dialog is up
         void move(const Vector2D& deltaLogical);
         void warpAbsolute(Vector2D abs, SP<IHID> dev, WP<Aquamarine::IOutput> output = {});
 
@@ -119,6 +119,8 @@ namespace Pointer {
         } m_events;
 
       private:
+        void setPosition(const Vector2D& logical);
+
         void recheckPointerPosition();
         void onMonitorLayoutChange();
         void onMonitorDisconnect();

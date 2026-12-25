@@ -40,4 +40,7 @@ class IHID {
     std::string           m_deviceName;
     std::string           m_hlName;
     std::set<std::string> m_deviceTags;
+
+    // TheArch: whether the human can be behind this, see Thearch::mayAnswer
+    bool m_mayAnswer = false;
 };

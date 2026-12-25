@@ -10,13 +10,13 @@
 #include "../helpers/signal/Signal.hpp"
 
 class CWLSurfaceResource;
+class IHID;
 
-// TheArch: the confirmation dialog, stage 3 of docs/HYPRLAND_PATCH_SPEC.md in
-// the TheArch repo. The wire contract is in
-// protocols/thearch-confirm-surface-v1.xml.
+// TheArch: the confirmation dialog, see docs/HYPRLAND_PATCH_SPEC.md in the
+// TheArch repo. The wire contract is in protocols/thearch-confirm-surface-v1.xml.
 //
-// Not a security boundary yet. Any client can bind the protocol, and synthetic
-// input can click the dialog (both stage 4). Nothing times out (stage 5).
+// Who may show a dialog and whose input counts is in helpers/ThearchTrust.hpp.
+// Nothing times out yet (stage 5).
 
 class CThearchConfirmRole : public ISurfaceRole {
   public:
@@ -35,6 +35,7 @@ class CThearchConfirmSurface {
     bool                       good();
     PHLMONITOR                 monitor();
     SP<CWLSurfaceResource>     surface();
+    void                       onClick(); // a real one, that is about to be sent to the dialog
 
     WP<CThearchConfirmSurface> m_self;
 
@@ -48,6 +49,7 @@ class CThearchConfirmSurface {
     bool                              m_assigned = false; // has a surface, or had one
     bool                              m_acked    = false;
     bool                              m_shown    = false; // on screen, waiting for the human
+    bool                              m_clicked  = false;
     bool                              m_settled  = false;
 
     struct {
@@ -83,6 +85,10 @@ class CThearchConfirmProtocol : public IWaylandProtocol {
     // monitor that comes from the pointer.
     SP<CThearchConfirmSurface> active();
     SP<CThearchConfirmSurface> active(PHLMONITOR monitor);
+
+    // Whether to drop what this device does. While a dialog is up only the human
+    // may click or move the pointer, not a program that pretends to be one.
+    bool ignores(SP<IHID> device);
 
   private:
     void                                      onManagerDestroy(CThearchConfirmManagerV1* manager, const wl_client* client);

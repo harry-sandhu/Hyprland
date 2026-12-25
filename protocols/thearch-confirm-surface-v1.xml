@@ -134,7 +134,8 @@
       <description summary="report the human's decision and end this object">
         Any value other than approve is a denial. So is an approve for a
         dialog that was never on screen, that is on a monitor that is turned
-        off, or that was already closed.
+        off, that was already closed, or that the compositor has not itself
+        sent a left click from a physical device to.
       </description>
       <arg name="decision" type="uint" summary="one of enum decision"/>
     </request>

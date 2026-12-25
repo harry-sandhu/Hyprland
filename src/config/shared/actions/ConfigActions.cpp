@@ -41,6 +41,7 @@
 #include "../../../state/WorkspaceState.hpp"
 #include "../../../state/workspace/Resolver.hpp"
 #include "../../../helpers/math/Expression.hpp"
+#include "../../../protocols/ThearchConfirm.hpp"
 
 #include <numbers>
 #include <utility>
@@ -1515,6 +1516,10 @@ ActionResult Actions::denyWindowFromGroup(eTogglableAction action) {
 }
 
 ActionResult Actions::pass(std::optional<PHLWINDOW> w) {
+    // TheArch: this goes straight to whoever has the focus, past any check on devices
+    if (PROTO::thearchConfirm->active())
+        return actionError("Not while a confirmation dialog is open");
+
     auto window = xtract(w);
     if (!window)
         return {};
@@ -1582,6 +1587,10 @@ ActionResult Actions::pass(std::optional<PHLWINDOW> w) {
 }
 
 ActionResult Actions::pass(Input::ModifierMask modMask, uint32_t key, std::optional<PHLWINDOW> w) {
+    // TheArch: this goes straight to whoever has the focus, past any check on devices
+    if (PROTO::thearchConfirm->active())
+        return actionError("Not while a confirmation dialog is open");
+
     auto       window = xtract(w);
 
     const bool isMouse = key >= 272 && key < 0x160; // mouse button range

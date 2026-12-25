@@ -66,6 +66,8 @@
 #include "i18n/Engine.hpp"
 #include "layout/LayoutManager.hpp"
 #include "event/EventBus.hpp"
+#include "helpers/ThearchTrust.hpp"
+#include "protocols/ThearchConfirm.hpp"
 
 #include <hyprutils/string/String.hpp>
 #include <hyprutils/string/VarList2.hpp>
@@ -267,6 +269,10 @@ static std::vector<SP<Aquamarine::IOutput>> pendingOutputs;
 //
 
 static bool filterGlobals(const wl_client* client, const wl_global* global, void* data) {
+    // TheArch: nobody else even gets to see this one
+    if (PROTO::thearchConfirm && global == PROTO::thearchConfirm->getGlobal())
+        return Thearch::isDialogHelper(client);
+
     if (!PROTO::securityContext->isClientSandboxed(client))
         return true;
 

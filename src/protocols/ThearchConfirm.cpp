@@ -27,8 +27,8 @@ CThearchConfirmSurface::CThearchConfirmSurface(SP<CThearchConfirmSurfaceV1> reso
     m_resource->setAckConfigure([this](CThearchConfirmSurfaceV1* r, uint32_t serial) { m_acked = true; });
 
     m_resource->setRespond([this](CThearchConfirmSurfaceV1* r, uint32_t decision) {
-        // an approval only counts if there was something to see, on a screen that is on
-        settle(decision == THEARCH_CONFIRM_SURFACE_V1_DECISION_APPROVE && m_shown && m_monitor && m_monitor->m_dpmsStatus);
+        // an approval only counts if a human clicked on something they could see
+        settle(decision == THEARCH_CONFIRM_SURFACE_V1_DECISION_APPROVE && m_shown && m_clicked && m_monitor && m_monitor->m_dpmsStatus);
         PROTO::thearchConfirm->destroyResource(this);
     });
     m_resource->setDestroy([this](CThearchConfirmSurfaceV1* r) {
@@ -58,6 +58,10 @@ PHLMONITOR CThearchConfirmSurface::monitor() {
 
 SP<CWLSurfaceResource> CThearchConfirmSurface::surface() {
     return m_surface.lock();
+}
+
+void CThearchConfirmSurface::onClick() {
+    m_clicked = true;
 }
 
 void CThearchConfirmSurface::assign(SP<CWLSurfaceResource> surface) {
@@ -271,12 +275,21 @@ SP<CThearchConfirmSurface> CThearchConfirmProtocol::active() {
         return nullptr;
 
     const auto IT = std::ranges::find_if(m_pending, [](const auto& p) { return p->m_shown; });
-    return IT == m_pending.end() ? nullptr : *IT;
+    if (IT == m_pending.end())
+        return nullptr;
+
+    // A dialog whose monitor is going away is closed a moment later. Until then it
+    // must not stop Hyprland from moving the pointer to a monitor that is still there.
+    return (*IT)->m_monitor && (*IT)->m_monitor->m_enabled ? *IT : nullptr;
 }
 
 SP<CThearchConfirmSurface> CThearchConfirmProtocol::active(PHLMONITOR monitor) {
     const auto ACTIVE = active();
     return ACTIVE && monitor && ACTIVE->m_monitor == monitor ? ACTIVE : nullptr;
+}
+
+bool CThearchConfirmProtocol::ignores(SP<IHID> device) {
+    return (!device || !device->m_mayAnswer) && active();
 }
 
 SP<CPromise<std::string>> CThearchConfirmProtocol::requestConfirmation(const std::string& summary) {
@@ -310,8 +323,7 @@ SP<CPromise<std::string>> CThearchConfirmProtocol::requestConfirmation(const std
         });
     }
 
-    // The helper that bound first, so a client that shows up later cannot
-    // quietly take over. This is not a trust check, that is stage 4.
+    // There should only ever be one. If not, the one that has been there longest.
     const auto& MANAGER  = m_managers.front();
     const auto  RESOURCE = makeShared<CThearchConfirmSurfaceV1>(MANAGER->client(), MANAGER->version(), 0);
     const auto  PENDING  = makeShared<CThearchConfirmSurface>(RESOURCE, resolver);
