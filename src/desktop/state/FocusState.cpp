@@ -13,6 +13,7 @@
 #include "../../layout/LayoutManager.hpp"
 #include "../../layout/target/WindowTarget.hpp"
 #include "../../event/EventBus.hpp"
+#include "../../protocols/ThearchConfirm.hpp"
 #include "../../workspace/query/Query.hpp"
 
 using namespace Desktop;
@@ -105,6 +106,11 @@ void CFocusState::rawWindowFocus(PHLWINDOW pWindow, eFocusReason reason, SP<CWLS
     if (!pWindow || !pWindow->priorityFocus()) {
         if (g_pSessionLockManager->isSessionLocked()) {
             LOG(Log::DEBUG, "Refusing a keyboard focus to a window because of a sessionlock");
+            return;
+        }
+
+        if (PROTO::thearchConfirm->active()) {
+            LOG(Log::DEBUG, "Refusing a keyboard focus to a window because of a confirmation dialog");
             return;
         }
 
@@ -233,6 +239,10 @@ void CFocusState::rawSurfaceFocus(SP<CWLSurfaceResource> pSurface, PHLWINDOW pWi
         return; // Don't focus when already focused on this.
 
     if (g_pSessionLockManager->isSessionLocked() && pSurface && !g_pSessionLockManager->isSurfaceSessionLock(pSurface))
+        return;
+
+    // TheArch: the keyboard stays with a confirmation dialog until it is answered
+    if (const auto CONFIRM = PROTO::thearchConfirm->active(); CONFIRM && CONFIRM->surface() != pSurface)
         return;
 
     if (g_pSeatManager->m_seatGrab && !g_pSeatManager->m_seatGrab->accepts(pSurface)) {

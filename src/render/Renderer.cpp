@@ -1184,24 +1184,20 @@ void IHyprRenderer::renderSessionLockSurface(CRenderContext& ctx, WP<SSessionLoc
         &renderdata);
 }
 
-// TheArch: docs/HYPRLAND_PATCH_SPEC.md stage 3. Modeled directly on
-// renderSessionLockSurface above, minus the blur/xray config options that
-// don't apply to a single dialog. Called from CMonitorScene::draw after
-// everything else, so nothing rendered earlier this frame can cover it.
+// TheArch: the confirmation dialog. Always drawn at the surface's own size and
+// never stretched to the monitor, because clicks are not stretched either: what
+// the human sees has to be exactly where the click lands.
 void IHyprRenderer::renderThearchConfirm(CRenderContext& ctx, PHLMONITOR pMonitor, const Time::steady_tp& time) {
-    const auto PCONFIRM = PROTO::thearchConfirm->activeConfirmSurface(pMonitor);
-    if (!PCONFIRM)
-        return;
-
-    const auto                       SURF = PCONFIRM->surface();
+    const auto PCONFIRM = PROTO::thearchConfirm->active(pMonitor);
+    const auto SURF     = PCONFIRM ? PCONFIRM->surface() : nullptr;
     if (!SURF)
         return;
 
     CSurfacePassElement::SRenderData renderdata = {pMonitor, time, pMonitor->m_position, pMonitor->m_position};
-    renderdata.surface  = SURF;
-    renderdata.decorate = false;
-    renderdata.w        = pMonitor->m_size.x;
-    renderdata.h        = pMonitor->m_size.y;
+    renderdata.surface                          = SURF;
+    renderdata.decorate                         = false;
+    renderdata.w                                = SURF->m_current.size.x;
+    renderdata.h                                = SURF->m_current.size.y;
 
     SURF->breadthfirst(
         [this, &ctx, &renderdata, &SURF](SP<CWLSurfaceResource> s, const Vector2D& offset, void* data) {
@@ -2473,6 +2469,11 @@ void IHyprRenderer::renderMonitor(PHLMONITOR pMonitor, bool commit) {
                 Debug::overlay()->draw(ctx);
                 endRenderOverlay = std::chrono::high_resolution_clock::now();
             }
+
+            // TheArch: on top of all of the above. Any program can put text in a
+            // notification, and it must not be able to cover what is being asked.
+            // There is never a dialog to draw while the session is locked.
+            renderThearchConfirm(ctx, pMonitor, NOW);
 
             if (*PDAMAGEBLINK && damageBlinkCleanup == 0) {
                 CRectPassElement::SRectData data;

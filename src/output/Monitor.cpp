@@ -20,6 +20,7 @@
 #include "../protocols/core/Output.hpp"
 #include "../protocols/Screencopy.hpp"
 #include "../protocols/ToplevelExport.hpp"
+#include "../protocols/ThearchConfirm.hpp"
 #include "../pointer/PointerManager.hpp"
 #include "../pointer/PointerController.hpp"
 #include "../layout/target/Target.hpp"
@@ -1727,7 +1728,8 @@ uint32_t CMonitor::isSolitaryBlocked(bool full) {
             return reasons;
     }
 
-    if (g_pSessionLockManager->isSessionLocked()) {
+    // TheArch: a fullscreen window must not be scanned out past a confirmation dialog either
+    if (g_pSessionLockManager->isSessionLocked() || PROTO::thearchConfirm->active(m_self.lock())) {
         reasons |= SC_LOCK;
         if (!full)
             return reasons;

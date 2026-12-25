@@ -561,8 +561,7 @@ protocolnew("protocols" "wlr-data-control-unstable-v1" true)
 protocolnew("${HYPRLAND_PROTOCOLS}/protocols" "hyprland-focus-grab-v1" true)
 protocolnew("protocols" "wlr-layer-shell-unstable-v1" true)
 protocolnew("protocols" "wayland-drm" true)
-# TheArch: our own protocol (docs/HYPRLAND_PATCH_SPEC.md, stage 3), not an
-# upstream/wlr one — vendored locally like the other local protocols above.
+# TheArch: our own protocol, see docs/HYPRLAND_PATCH_SPEC.md in the TheArch repo
 protocolnew("protocols" "thearch-confirm-surface-v1" true)
 protocolnew("${HYPRLAND_PROTOCOLS}/protocols" "hyprland-ctm-control-v1" true)
 protocolnew("${HYPRLAND_PROTOCOLS}/protocols" "hyprland-surface-v1" true)

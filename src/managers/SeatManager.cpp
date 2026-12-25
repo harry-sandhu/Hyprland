@@ -7,6 +7,7 @@
 #include "../protocols/core/Compositor.hpp"
 #include "../protocols/LayerShell.hpp"
 #include "../protocols/InputCapture.hpp"
+#include "../protocols/ThearchConfirm.hpp"
 #include "../Compositor.hpp"
 #include "../desktop/state/FocusState.hpp"
 #include "../devices/IKeyboard.hpp"
@@ -755,7 +756,8 @@ void CSeatManager::setCurrentPrimarySelection(SP<IDataSource> source) {
 
 void CSeatManager::setGrab(SP<CSeatGrab> grab) {
     // Do not grab when we have a lockscreen - no surface should grab in those cases.
-    if (g_pSessionLockManager->isSessionLocked() && grab)
+    // TheArch: the same goes for a confirmation dialog.
+    if ((g_pSessionLockManager->isSessionLocked() || PROTO::thearchConfirm->active()) && grab)
         return;
 
     if (m_seatGrab) {

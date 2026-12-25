@@ -303,6 +303,7 @@ CProtocolManager::~CProtocolManager() {
     PROTO::idle.reset();
     PROTO::lockNotify.reset();
     PROTO::sessionLock.reset();
+    PROTO::thearchConfirm.reset();
     PROTO::ime.reset();
     PROTO::virtualKeyboard.reset();
     PROTO::virtualPointer.reset();

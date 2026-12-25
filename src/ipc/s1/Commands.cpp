@@ -2081,20 +2081,20 @@ static SCommand legacyCommand(std::string name, eCommandMatch match, F handler) 
     };
 }
 
-// TheArch: docs/HYPRLAND_PATCH_SPEC.md's staged build order. Stage 2 proved
-// the CPromise-based async-reply plumbing with a canned result; stage 3
-// wires this to a real pending request on PROTO::thearchConfirm, shown by
-// the resident helper on thearch_confirm_surface_v1. Still no
-// peer-credential trust check on who may bind that protocol, and no
-// virtual-input filtering — stage 4. Not safe to treat as a real
-// confirmation gate until that lands: today, anything that can reach this
-// socket can ask for a confirmation, and anything that can reach the
-// surface can click it.
+// TheArch: asks the human to confirm the action described by the rest of the
+// line. Replies "approved" or "denied" once they have answered, which can take
+// as long as they like (there is no timeout before stage 5).
+//
+// Callers should send "/thearch-confirm <summary>". Without the slash, a summary
+// that contains one makes parseRequest read the command name as flags.
 static SResponse dispatchThearchConfirm(const SRequest& request) {
-    static const std::string PREFIX = "thearch-confirm";
-    const std::string        summary = request.command.size() > PREFIX.size() ? request.command.substr(PREFIX.size() + 1) : "";
+    constexpr std::string_view PREFIX = "thearch-confirm ";
 
-    return PROTO::thearchConfirm->requestConfirmation(summary);
+    // prefix matching also lets things like "thearch-confirmed" through
+    if (!request.command.starts_with(PREFIX))
+        return "denied";
+
+    return PROTO::thearchConfirm->requestConfirmation(request.command.substr(PREFIX.size()));
 }
 
 void IPC::Socket1::registerBuiltinCommands(CSocket1& socket) {

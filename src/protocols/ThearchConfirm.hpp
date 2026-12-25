@@ -3,60 +3,68 @@
 #include <vector>
 #include <string>
 #include <cstdint>
-#include "../defines.hpp"
 #include "WaylandProtocol.hpp"
 #include "thearch-confirm-surface-v1.hpp"
+#include "types/SurfaceRole.hpp"
 #include "../helpers/defer/Promise.hpp"
-#include "../helpers/memory/Memory.hpp"
 #include "../helpers/signal/Signal.hpp"
 
 class CWLSurfaceResource;
 
-// TheArch: docs/HYPRLAND_PATCH_SPEC.md, stage 3. See the protocol XML
-// (protocols/thearch-confirm-surface-v1.xml) for the actual wire contract
-// and the reasoning behind it. This is deliberately NOT modeled on
-// CSessionLockProtocol's full lock/unlock state machine or its per-monitor
-// broadcast — this patch shows one dialog on one (the focused) monitor at a
-// time, which is all "a minimal real dialog" needs to prove the surface
-// protocol and the IPC round-trip work together.
+// TheArch: the confirmation dialog, stage 3 of docs/HYPRLAND_PATCH_SPEC.md in
+// the TheArch repo. The wire contract is in
+// protocols/thearch-confirm-surface-v1.xml.
 //
-// Known, deliberate, temporary gaps at this stage (see
-// HYPRLAND_PATCH_SPEC.md's staged order):
-//  - No peer-credential trust check yet on who may bind this global or
-//    receive pushed requests — stage 4.
-//  - No virtual-input filtering — a synthetic click could still reach this
-//    surface's buttons. Input delivery itself (so a *human* click can reach
-//    it at all) is handled by the resident helper using the existing,
-//    general-purpose hyprland-focus-grab-v1 protocol, not by anything new
-//    in this patch.
-//  - No fail-closed timeout timer yet — stage 5.
+// Not a security boundary yet. Any client can bind the protocol, and synthetic
+// input can click the dialog (both stage 4). Nothing times out (stage 5).
+
+class CThearchConfirmRole : public ISurfaceRole {
+  public:
+    virtual eSurfaceRole role() {
+        return SURFACE_ROLE_THEARCH_CONFIRM;
+    }
+};
+
+// One pending confirmation. It is settled exactly once, and every way of
+// settling it other than an explicit approval is a denial.
 class CThearchConfirmSurface {
   public:
     CThearchConfirmSurface(SP<CThearchConfirmSurfaceV1> resource_, SP<CPromiseResolver<std::string>> resolver_);
     ~CThearchConfirmSurface();
 
-    bool                    good();
-    PHLMONITOR              monitor();
-    SP<CWLSurfaceResource>  surface();
-    bool                    readyToRender(); // ackd configure + committed a buffer
+    bool                       good();
+    PHLMONITOR                 monitor();
+    SP<CWLSurfaceResource>     surface();
+
+    WP<CThearchConfirmSurface> m_self;
 
   private:
     SP<CThearchConfirmSurfaceV1>      m_resource;
+    const wl_client*                  m_client = nullptr; // only to compare against
     SP<CPromiseResolver<std::string>> m_resolver;
     WP<CWLSurfaceResource>            m_surface;
     PHLMONITORREF                     m_monitor;
 
-    bool                              m_ackdConfigure = false;
-    bool                              m_committed     = false;
-    bool                              m_resolved      = false;
-
-    void                              resolveOnce(const std::string& decision);
-    void                              sendConfigureNow();
+    bool                              m_assigned = false; // has a surface, or had one
+    bool                              m_acked    = false;
+    bool                              m_shown    = false; // on screen, waiting for the human
+    bool                              m_settled  = false;
 
     struct {
         CHyprSignalListener surfaceCommit;
         CHyprSignalListener surfaceDestroy;
+        CHyprSignalListener monitorMode;
+        CHyprSignalListener monitorPower;
+        CHyprSignalListener monitorDisconnect;
     } m_listeners;
+
+    void assign(SP<CWLSurfaceResource> surface);
+    void sendConfigure();
+    void onCommit();
+    void show();
+    void hide();
+    void settle(bool approved);
+    void close(); // the compositor denies it and tells the helper
 
     friend class CThearchConfirmProtocol;
 };
@@ -67,26 +75,25 @@ class CThearchConfirmProtocol : public IWaylandProtocol {
 
     virtual void bindManager(wl_client* client, void* data, uint32_t ver, uint32_t id);
 
-    // Called from the thearch-confirm socket1 handler (Commands.cpp). Pushes
-    // a new request to the (currently: most recently) bound helper client
-    // and returns a promise that resolves once the helper responds, the
-    // surface is abandoned (treated as deny), or a future stage's timeout
-    // fires.
+    // Asks the human. Resolves to exactly "approved" or "denied".
     SP<CPromise<std::string>> requestConfirmation(const std::string& summary);
 
-    bool                       hasHelper();
-
-    // For the renderer: the one confirm surface (if any) ready to draw on
-    // this monitor. Stage 3 shows at most one dialog at a time, on the
-    // monitor that was focused when the request came in.
-    SP<CThearchConfirmSurface> activeConfirmSurface(PHLMONITOR mon);
+    // The dialog that is on screen right now, if any. Never set while the
+    // session is locked. The dialog owns the keyboard, and everything on its
+    // monitor that comes from the pointer.
+    SP<CThearchConfirmSurface> active();
+    SP<CThearchConfirmSurface> active(PHLMONITOR monitor);
 
   private:
-    void onManagerDestroy(wl_resource* res);
-    void destroyResource(CThearchConfirmSurface* surf);
+    void                                      onManagerDestroy(CThearchConfirmManagerV1* manager, const wl_client* client);
+    void                                      destroyResource(CThearchConfirmSurface* surface);
 
-    std::vector<UP<CThearchConfirmManagerV1>>   m_managers;
-    std::vector<SP<CThearchConfirmSurface>>     m_pending;
+    std::vector<UP<CThearchConfirmManagerV1>> m_managers;
+    std::vector<SP<CThearchConfirmSurface>>   m_pending;
+
+    struct {
+        CHyprSignalListener sessionLock;
+    } m_listeners;
 
     friend class CThearchConfirmSurface;
 };

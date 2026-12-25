@@ -28,6 +28,7 @@
 #include "../../protocols/core/DataDevice.hpp"
 #include "../../protocols/core/Compositor.hpp"
 #include "../../protocols/InputCapture.hpp"
+#include "../../protocols/ThearchConfirm.hpp"
 #include "../../hotkeys/Manager.hpp"
 
 #include "../../devices/Mouse.hpp"
@@ -314,6 +315,35 @@ void CInputManager::mouseMoveUnified(uint32_t time, bool refocus, bool mouse, st
     if (CURSOR_MONITOR && !CURSOR_MONITOR->m_solitaryClient.lock() && g_pHyprRenderer->shouldRenderCursor() && Pointer::mgr()->softwareLockedFor(CURSOR_MONITOR_REF) &&
         !SKIP_CURSOR_FRAME_SCHEDULE)
         CURSOR_MONITOR->scheduleFrame(Aquamarine::IOutput::AQ_SCHEDULE_CURSOR_MOVE);
+
+    // TheArch: a confirmation dialog covers its whole monitor, so it comes before
+    // everything below that could claim the pointer: constraints, IME popups,
+    // priority windows, forced focus and grabs.
+    if (const auto CONFIRM = PROTO::thearchConfirm->active(PMONITOR)) {
+        const auto CONFIRMSURFACE = CONFIRM->surface();
+
+        if (!pointerOnly)
+            Desktop::focusState()->rawSurfaceFocus(CONFIRMSURFACE);
+
+        if (m_borderIconDirection != BORDERICON_NONE) {
+            m_borderIconDirection = BORDERICON_NONE;
+            Pointer::Cursor::overrideController->unsetOverride(Pointer::Cursor::CURSOR_OVERRIDE_WINDOW_EDGE);
+        }
+
+        // An overridden position is a finger or a pen, not the cursor. The dialog
+        // must never be told that the pointer is somewhere it is not.
+        if (overridePos.has_value())
+            return;
+
+        const auto LOCAL = mouseCoords - PMONITOR->m_position;
+        g_pSeatManager->setPointerFocus(CONFIRMSURFACE, LOCAL);
+
+        // not the case during a drag and drop
+        if (g_pSeatManager->m_state.pointerFocus == CONFIRMSURFACE)
+            g_pSeatManager->sendPointerMotion(time, LOCAL);
+
+        return;
+    }
 
     if (!pointerOnly && m_pointerConstraints.apply(time, mouseCoords))
         return;
@@ -858,7 +888,13 @@ void CInputManager::processMouseDownNormal(const IPointer::SButtonEvent& e, SP<I
         return;
 
     const auto mouseCoords = g_pInputManager->getMouseCoordsInternal();
-    const auto w           = Desktop::viewState()->hitTest().windowAt(mouseCoords, Desktop::View::ALLOW_FLOATING | Desktop::View::RESERVED_EXTENTS | Desktop::View::INPUT_EXTENTS);
+
+    // TheArch: a click on a confirmation dialog must not also reach the borders,
+    // group tabs or focus of the window underneath it
+    const bool CONFIRMING = !!PROTO::thearchConfirm->active(State::monitorState()->query().vec(mouseCoords).run());
+    const auto w          = CONFIRMING ?
+        PHLWINDOW{} :
+        Desktop::viewState()->hitTest().windowAt(mouseCoords, Desktop::View::ALLOW_FLOATING | Desktop::View::RESERVED_EXTENTS | Desktop::View::INPUT_EXTENTS);
 
     if (w && !m_lastFocusOnLS && !g_pSessionLockManager->isSessionLocked() && w->presentation().checkInputOnDecorations(INPUT_TYPE_BUTTON, mouseCoords, e))
         return;
@@ -1005,7 +1041,8 @@ void CInputManager::onMouseWheel(IPointer::SAxisEvent e, SP<IPointer> pointer) {
     if (!passEvent)
         return;
 
-    if (!m_lastFocusOnLS) {
+    // TheArch: scrolling over a confirmation dialog is none of the window underneath's business
+    if (!m_lastFocusOnLS && !PROTO::thearchConfirm->active(State::monitorState()->query().vec(getMouseCoordsInternal()).run())) {
         const auto MOUSECOORDS = g_pInputManager->getMouseCoordsInternal();
         const auto PWINDOW = Desktop::viewState()->hitTest().windowAt(MOUSECOORDS, Desktop::View::RESERVED_EXTENTS | Desktop::View::INPUT_EXTENTS | Desktop::View::ALLOW_FLOATING);
 
