@@ -1,6 +1,7 @@
 #pragma once
 
 #include <vector>
+#include <functional>
 #include <string>
 #include <cstdint>
 #include "WaylandProtocol.hpp"
@@ -10,13 +11,14 @@
 #include "../helpers/signal/Signal.hpp"
 
 class CWLSurfaceResource;
+class CEventLoopTimer;
 class IHID;
 
 // TheArch: the confirmation dialog, see docs/HYPRLAND_PATCH_SPEC.md in the
 // TheArch repo. The wire contract is in protocols/thearch-confirm-surface-v1.xml.
 //
 // Who may show a dialog and whose input counts is in helpers/ThearchTrust.hpp.
-// Nothing times out yet (stage 5).
+// A request nobody answers in time is denied.
 
 class CThearchConfirmRole : public ISurfaceRole {
   public:
@@ -45,6 +47,7 @@ class CThearchConfirmSurface {
     SP<CPromiseResolver<std::string>> m_resolver;
     WP<CWLSurfaceResource>            m_surface;
     PHLMONITORREF                     m_monitor;
+    SP<CEventLoopTimer>               m_deadline;
 
     bool                              m_assigned = false; // has a surface, or had one
     bool                              m_acked    = false;
@@ -66,6 +69,8 @@ class CThearchConfirmSurface {
     void show();
     void hide();
     void settle(bool approved);
+    void restartClock(); // until the request is denied for want of an answer
+    void stopClock();
     void close(); // the compositor denies it and tells the helper
 
     friend class CThearchConfirmProtocol;
@@ -77,8 +82,9 @@ class CThearchConfirmProtocol : public IWaylandProtocol {
 
     virtual void bindManager(wl_client* client, void* data, uint32_t ver, uint32_t id);
 
-    // Asks the human. Resolves to exactly "approved" or "denied".
-    SP<CPromise<std::string>> requestConfirmation(const std::string& summary);
+    // Asks the human. Resolves to exactly "approved" or "denied". abandon is set
+    // to what takes the question back, for when whoever asked stops waiting.
+    SP<CPromise<std::string>> requestConfirmation(const std::string& summary, std::function<void()>* abandon);
 
     // The dialog that is on screen right now, if any. Never set while the
     // session is locked. The dialog owns the keyboard, and everything on its

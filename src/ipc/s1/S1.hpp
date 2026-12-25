@@ -46,6 +46,9 @@ namespace IPC::Socket1 {
 
         TResult    result;
         eReplyMode mode = REPLY_MODE_CLOSE;
+
+        // For a promise: called if the caller stops waiting before it resolves
+        std::function<void()> abandoned;
     };
 
     struct SCommand {

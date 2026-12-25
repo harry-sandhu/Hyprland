@@ -142,8 +142,13 @@ bool CUnixPeer::readRequest(std::string& request) {
     return true;
 }
 
+std::function<void()> CUnixPeer::takeAbandoned() {
+    return std::exchange(m_abandoned, {});
+}
+
 bool CUnixPeer::setResponse(SResponse&& response) {
     m_replyMode = response.mode;
+    m_abandoned = std::move(response.abandoned);
 
     if (std::holds_alternative<SP<CPromise<std::string>>>(response.result)) {
         m_state            = eState::DEFERRED;
@@ -344,7 +349,15 @@ SP<CUnixPeer> CUnixImpl::findByFd(int fd) const {
 }
 
 void CUnixImpl::removeById(size_t id) {
+    std::function<void()> abandoned;
+    if (const auto peer = findByFd(sc<int>(id)); peer)
+        abandoned = peer->takeAbandoned();
+
     std::erase_if(m_peers, [id](const auto& peer) { return peer->id() == id; });
+
+    // after the erase, so that whatever this resolves finds nobody to answer
+    if (abandoned)
+        abandoned();
 }
 
 void CUnixImpl::completeDeferred(const WP<CUnixPeer>& weak, SP<CPromiseResult<std::string>> result, eReplyMode mode) {

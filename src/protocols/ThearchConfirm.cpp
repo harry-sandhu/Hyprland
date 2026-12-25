@@ -17,6 +17,10 @@
 // all of what they approve.
 constexpr size_t MAX_SUMMARY_BYTES = 1024;
 
+// How long the human has. Fixed, so that nothing that can change a setting can
+// make it forever, or too short to read the question.
+constexpr auto ANSWER_TIMEOUT = std::chrono::seconds(120);
+
 CThearchConfirmSurface::CThearchConfirmSurface(SP<CThearchConfirmSurfaceV1> resource_, SP<CPromiseResolver<std::string>> resolver_) : m_resource(resource_), m_resolver(resolver_) {
     if UNLIKELY (!m_resource->resource())
         return;
@@ -27,8 +31,19 @@ CThearchConfirmSurface::CThearchConfirmSurface(SP<CThearchConfirmSurfaceV1> reso
     m_resource->setAckConfigure([this](CThearchConfirmSurfaceV1* r, uint32_t serial) { m_acked = true; });
 
     m_resource->setRespond([this](CThearchConfirmSurfaceV1* r, uint32_t decision) {
+        const bool ANSWERED = m_shown;
+
         // an approval only counts if a human clicked on something they could see
         settle(decision == THEARCH_CONFIRM_SURFACE_V1_DECISION_APPROVE && m_shown && m_clicked && m_monitor && m_monitor->m_dpmsStatus);
+
+        // whoever was waiting behind this one has not had the human's attention yet
+        if (ANSWERED) {
+            for (const auto& other : PROTO::thearchConfirm->m_pending) {
+                if (!other->m_settled)
+                    other->restartClock();
+            }
+        }
+
         PROTO::thearchConfirm->destroyResource(this);
     });
     m_resource->setDestroy([this](CThearchConfirmSurfaceV1* r) {
@@ -44,8 +59,33 @@ CThearchConfirmSurface::CThearchConfirmSurface(SP<CThearchConfirmSurfaceV1> reso
 CThearchConfirmSurface::~CThearchConfirmSurface() {
     // Normally settled long before this. If not, all that is left to do is make
     // sure whoever asked gets an answer.
+    stopClock();
+
     if (!m_settled)
         m_resolver->resolve("denied");
+}
+
+void CThearchConfirmSurface::restartClock() {
+    if (m_deadline) {
+        m_deadline->updateTimeout(ANSWER_TIMEOUT);
+        return;
+    }
+
+    m_deadline = makeShared<CEventLoopTimer>(
+        ANSWER_TIMEOUT,
+        [weak = m_self](SP<CEventLoopTimer>, void*) {
+            if (const auto SELF = weak.lock()) {
+                LOG(Log::WARN, "ThearchConfirm: denied, nobody answered in time");
+                SELF->close();
+            }
+        },
+        nullptr);
+    g_pEventLoopManager->addTimer(m_deadline);
+}
+
+void CThearchConfirmSurface::stopClock() {
+    if (m_deadline && g_pEventLoopManager)
+        g_pEventLoopManager->removeTimer(m_deadline);
 }
 
 bool CThearchConfirmSurface::good() {
@@ -147,6 +187,7 @@ void CThearchConfirmSurface::onCommit() {
 void CThearchConfirmSurface::show() {
     m_shown = true;
     m_surface->map();
+    restartClock();
 
     // Whatever was being clicked, dragged or picked from a menu ends here, so
     // that none of it carries over into the dialog.
@@ -210,6 +251,7 @@ void CThearchConfirmSurface::settle(bool approved) {
 
     m_settled = true;
 
+    stopClock();
     hide();
 
     // Last, so that by the time whoever asked hears back, the dialog is gone and
@@ -292,7 +334,7 @@ bool CThearchConfirmProtocol::ignores(SP<IHID> device) {
     return (!device || !device->m_mayAnswer) && active();
 }
 
-SP<CPromise<std::string>> CThearchConfirmProtocol::requestConfirmation(const std::string& summary) {
+SP<CPromise<std::string>> CThearchConfirmProtocol::requestConfirmation(const std::string& summary, std::function<void()>* abandon) {
     SP<CPromiseResolver<std::string>> resolver;
     const auto                        PROMISE = CPromise<std::string>::make([&resolver](SP<CPromiseResolver<std::string>> r) { resolver = r; });
 
@@ -335,6 +377,12 @@ SP<CPromise<std::string>> CThearchConfirmProtocol::requestConfirmation(const std
     }
 
     m_pending.emplace_back(PENDING);
+    PENDING->restartClock();
+    *abandon = [weak = PENDING->m_self] {
+        if (const auto SELF = weak.lock())
+            SELF->close();
+    };
+
     MANAGER->sendRequest(RESOURCE.get(), summary.c_str());
 
     return PROMISE;

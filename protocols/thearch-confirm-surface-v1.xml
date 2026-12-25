@@ -149,9 +149,10 @@
     <event name="closed">
       <description summary="the compositor denied this confirmation itself">
         Sent when the compositor ends a pending confirmation, for example
-        because the screen was locked or the dialog's monitor went away. The
-        dialog is already off screen and the answer can no longer change. The
-        client should destroy the object.
+        because nobody answered in time, whoever asked stopped waiting, the
+        screen was locked or the dialog's monitor went away. It can also name a
+        confirmation that never had a surface. The dialog is off screen and the
+        answer can no longer change. The client should destroy the object.
       </description>
     </event>
   </interface>

@@ -2083,7 +2083,7 @@ static SCommand legacyCommand(std::string name, eCommandMatch match, F handler) 
 
 // TheArch: asks the human to confirm the action described by the rest of the
 // line. Replies "approved" or "denied" once they have answered, which can take
-// as long as they like (there is no timeout before stage 5).
+// up to two minutes. Hanging up before then takes the question back.
 //
 // Callers should send "/thearch-confirm <summary>". Without the slash, a summary
 // that contains one makes parseRequest read the command name as flags.
@@ -2094,7 +2094,10 @@ static SResponse dispatchThearchConfirm(const SRequest& request) {
     if (!request.command.starts_with(PREFIX))
         return "denied";
 
-    return PROTO::thearchConfirm->requestConfirmation(request.command.substr(PREFIX.size()));
+    std::function<void()> abandon;
+    SResponse             response{PROTO::thearchConfirm->requestConfirmation(request.command.substr(PREFIX.size()), &abandon)};
+    response.abandoned = std::move(abandon);
+    return response;
 }
 
 void IPC::Socket1::registerBuiltinCommands(CSocket1& socket) {

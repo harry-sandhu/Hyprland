@@ -153,13 +153,16 @@ SResponse CSocket1::dispatchBatch(std::string request, pid_t pid) {
     std::vector<SResponse> responses;
     responses.reserve(commands.size());
 
-    bool hasDeferred = false;
+    bool                               hasDeferred = false;
+    std::vector<std::function<void()>> abandoned;
     for (auto& command : commands) {
         auto response = dispatchSingle(std::move(command), pid);
         if (response.mode == REPLY_MODE_FOLLOW)
             return "follow mode is unavailable in batch requests";
 
         hasDeferred |= std::holds_alternative<SP<CPromise<std::string>>>(response.result);
+        if (response.abandoned)
+            abandoned.emplace_back(std::move(response.abandoned));
         responses.emplace_back(std::move(response));
     }
 
@@ -171,7 +174,7 @@ SResponse CSocket1::dispatchBatch(std::string request, pid_t pid) {
         return joinBatchReplies(replies);
     }
 
-    auto aggregate = CPromise<std::string>::make([responses = std::move(responses)](SP<CPromiseResolver<std::string>> resolver) mutable {
+    auto      aggregate = CPromise<std::string>::make([responses = std::move(responses)](SP<CPromiseResolver<std::string>> resolver) mutable {
         struct SState {
             std::vector<std::string>          replies;
             size_t                            remaining = 0;
@@ -199,7 +202,16 @@ SResponse CSocket1::dispatchBatch(std::string request, pid_t pid) {
         }
     });
 
-    return aggregate;
+    SResponse result{aggregate};
+    if (!abandoned.empty()) {
+        result.abandoned = [abandoned = std::move(abandoned)] {
+            for (const auto& abandon : abandoned) {
+                abandon();
+            }
+        };
+    }
+
+    return result;
 }
 
 SResponse CSocket1::dispatch(std::string request, pid_t pid) {
@@ -216,8 +228,11 @@ SResponse CSocket1::dispatch(std::string request, pid_t pid) {
 
 std::string CSocket1::invoke(const std::string& request) {
     auto response = dispatch(request);
-    if (std::holds_alternative<SP<CPromise<std::string>>>(response.result))
+    if (std::holds_alternative<SP<CPromise<std::string>>>(response.result)) {
+        if (response.abandoned)
+            response.abandoned();
         return "deferred response unavailable for in-process invocation";
+    }
     return std::get<std::string>(std::move(response.result));
 }
 

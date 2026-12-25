@@ -37,6 +37,9 @@ namespace IPC::Socket1 {
         size_t queuedBytes() const;
         void   markFollowing();
 
+        // Hands over what to do when a caller that is still waiting goes away
+        std::function<void()> takeAbandoned();
+
       private:
         enum class eState : uint8_t {
             READING = 0,
@@ -59,6 +62,7 @@ namespace IPC::Socket1 {
         size_t                         m_writeOffset = 0;
         eState                         m_state       = eState::READING;
         eReplyMode                     m_replyMode   = REPLY_MODE_CLOSE;
+        std::function<void()>          m_abandoned;
     };
 
     class CUnixImpl : public IImplementation {
